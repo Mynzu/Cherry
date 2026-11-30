@@ -1,54 +1,78 @@
-const conexion = require("../conexion");
+const express = require("express");
+const path = require("path");
+const router = express.Router();
+const usuariosModel = require("../models/index");
 
-module.exports = {
-    validarMaster(usuario, contrasena) {
-        return new Promise((resolve, reject) => {
-            conexion.query(
-                `SELECT id, usuario, rol FROM usuarios WHERE usuario = ? AND contrasena = ? AND rol = 'master'`,
-                [usuario, contrasena],
-                (err, resultados) => {
-                    if (err) reject(err);
-                    else resolve(resultados[0]);
-                }
-            );
-        });
-    },
+const viewsDir = path.join(__dirname, "../views");
 
-validarSubRegion(usuario, contrasena, codigoRegion) {
-    return new Promise((resolve, reject) => {
-        const sql = `
-            SELECT u.id, u.usuario, u.rol, u.subregion_id, s.codigo_region, s.nombre AS nombre_subregion
-            FROM usuarios u
-            INNER JOIN subregiones s ON u.subregion_id = s.id
-            WHERE UPPER(TRIM(u.usuario)) = UPPER(TRIM(?))
-              AND u.contrasena = ?
-              AND UPPER(TRIM(s.codigo_region)) = UPPER(TRIM(?))
-              AND u.rol = 'subregion'
-            LIMIT 1
-        `;
-        conexion.query(sql, [usuario, contrasena, codigoRegion], (err, resultados) => {
-            if (err) reject(err);
-            else resolve(resultados[0] || null);
-        });
-    });
-},
+// Vistas principales
+router.get("/", (req, res) => {
+    res.sendFile(path.join(viewsDir, "index.html"));
+});
 
-    validarCentroMedico(usuario, contrasena, idCentro) {
-        return new Promise((resolve, reject) => {
-            conexion.query(
-                `SELECT u.id, u.usuario, u.rol, u.centro_salud_id, c.id_centro, c.nombre AS nombre_centro
-                 FROM usuarios u
-                 INNER JOIN centros_salud c ON u.centro_salud_id = c.id
-                 WHERE u.usuario = ?
-                   AND u.contrasena = ?
-                   AND UPPER(TRIM(c.id_centro)) = UPPER(TRIM(?))
-                   AND u.rol = 'centro'`,
-                [(usuario || "").trim(), contrasena, idCentro],
-                (err, resultados) => {
-                    if (err) reject(err);
-                    else resolve(resultados[0]);
-                }
-            );
+router.get("/consulta", (req, res) => {
+    res.sendFile(path.join(viewsDir, "consulta.html"));
+});
+
+router.get("/master", (req, res) => {
+    res.sendFile(path.join(viewsDir, "master.html"));
+});
+
+router.get("/subregion", (req, res) => {
+    res.sendFile(path.join(viewsDir, "subregion.html"));
+});
+
+router.get("/vacuna", (req, res) => {
+    res.sendFile(path.join(viewsDir, "vacuna.html"));
+});
+
+// Login por rol usando Promesas (.then / .catch)
+router.post("/login/master", (req, res) => {
+    const { usuario, contrasena } = req.body;
+
+    usuariosModel.validarMaster(usuario, contrasena)
+        .then((user) => {
+            if (!user) {
+                return res.status(401).send("Credenciales Master inválidas");
+            }
+            return res.redirect("/master");
+        })
+        .catch((err) => {
+            console.error(err);
+            return res.status(500).send("Error en el servidor");
         });
-    }
-};
+});
+
+router.post("/login/subregion", (req, res) => {
+    const { usuario, codigo_region, contrasena } = req.body;
+
+    usuariosModel.validarSubRegion(usuario, contrasena, codigo_region)
+        .then((user) => {
+            if (!user) {
+                return res.status(401).send("Credenciales de Sub-Región inválidas");
+            }
+            return res.redirect("/subregion");
+        })
+        .catch((err) => {
+            console.error(err);
+            return res.status(500).send("Error en el servidor");
+        });
+});
+
+router.post("/login/centro", (req, res) => {
+    const { usuario, id_centro, contrasena } = req.body;
+
+    usuariosModel.validarCentroMedico(usuario, contrasena, id_centro)
+        .then((user) => {
+            if (!user) {
+                return res.status(401).send("Credenciales de Centro Médico inválidas");
+            }
+            return res.redirect("/vacuna");
+        })
+        .catch((err) => {
+            console.error(err);
+            return res.status(500).send("Error en el servidor");
+        });
+});
+
+module.exports = router;

@@ -1,291 +1,180 @@
-const conexion = require("../conexion");
+const express = require('express');
+const router = express.Router();
 
-module.exports = {
+const vacunasModel = require("../models/vacunas");
 
-    // Catálogo de vacunas disponibles
-    obtenerCatalogoVacunas() {
-        return new Promise((resolve, reject) => {
-            conexion.query(
-                `SELECT id, nombre, dosis_requeridas FROM vacunas ORDER BY id ASC`,
-                (err, resultados) => {
-                    if (err) reject(err);
-                    else resolve(resultados);
-                }
-            );
-        });
-    },
-
-    // Registrar una dosis aplicada en dosis_aplicadas
-    insertar(personaId, vacunaId, dosis, fecha, lote, centroSaludId = null, observaciones = "", usuarioRegistra = null) {
-        return new Promise((resolve, reject) => {
-            conexion.query(
-                `INSERT INTO dosis_aplicadas (persona_id, vacuna_id, dosis, fecha, lote, centro_salud_id, usuario_registra, observaciones)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                [
-                    personaId,
-                    vacunaId,
-                    dosis,
-                    fecha,
-                    lote || null,
-                    centroSaludId || null,
-                    usuarioRegistra || null,
-                    observaciones || ""
-                ],
-                (err, resultados) => {
-                    if (err) reject(err);
-                    else resolve(resultados.insertId);
-                }
-            );
-        });
-    },
-
-    // Obtener todas las dosis aplicadas con datos de persona, vacuna y centro
-    obtener() {
-        return new Promise((resolve, reject) => {
-            const sql = `
-                SELECT
-                    d.id,
-                    d.persona_id,
-                    p.cedula,
-                    p.primer_nombre,
-                    p.primer_apellido,
-                    d.vacuna_id,
-                    v.nombre AS vacuna,
-                    d.dosis,
-                    d.fecha,
-                    d.lote,
-                    d.centro_salud_id,
-                    c.nombre AS centro,
-                    d.observaciones
-                FROM dosis_aplicadas d
-                INNER JOIN personas p ON d.persona_id = p.id
-                INNER JOIN vacunas v ON d.vacuna_id = v.id
-                LEFT JOIN centros_salud c ON d.centro_salud_id = c.id
-                ORDER BY d.id DESC
-            `;
-            conexion.query(sql, (err, resultados) => {
-                if (err) reject(err);
-                else resolve(resultados);
+// Listar todas las dosis aplicadas
+router.get('/', function (req, res, next) {
+    return vacunasModel
+        .obtener()
+        .then(dosis => {
+            return res.render("vacunas/ver", {
+                dosis: dosis
             });
+        })
+        .catch(err => {
+            console.error("Error obteniendo registros de vacunación:", err);
+            return res.status(500).send("Error obteniendo registros de vacunación");
         });
-    },
+});
 
-    // Obtener dosis aplicadas por persona_id
-    obtenerPorPersonaId(personaId) {
-        return new Promise((resolve, reject) => {
-            const sql = `
-                SELECT
-                    d.id,
-                    d.persona_id,
-                    d.vacuna_id,
-                    v.nombre AS vacuna,
-                    v.dosis_requeridas,
-                    d.dosis,
-                    d.fecha,
-                    d.lote,
-                    d.centro_salud_id,
-                    c.nombre AS centro,
-                    d.observaciones
-                FROM dosis_aplicadas d
-                INNER JOIN vacunas v ON d.vacuna_id = v.id
-                LEFT JOIN centros_salud c ON d.centro_salud_id = c.id
-                WHERE d.persona_id = ?
-                ORDER BY d.fecha ASC
-            `;
-            conexion.query(sql, [personaId], (err, resultados) => {
-                if (err) reject(err);
-                else resolve(resultados);
+// Formulario para registrar aplicación de vacuna
+router.get('/agregar', function (req, res, next) {
+    return vacunasModel
+        .obtenerCatalogoVacunas()
+        .then(catalogo => {
+            return res.render("vacunas/agregar", {
+                catalogo: catalogo
             });
+        })
+        .catch(err => {
+            console.error("Error cargando catálogo de vacunas:", err);
+            return res.status(500).send("Error cargando catálogo de vacunas");
         });
-    },
+});
 
-    // Obtener una dosis aplicada por su id
-    obtenerPorId(id) {
-        return new Promise((resolve, reject) => {
-            conexion.query(
-                `SELECT id, persona_id, vacuna_id, dosis, fecha, lote, centro_salud_id, usuario_registra, observaciones
-                 FROM dosis_aplicadas
-                 WHERE id = ?`,
-                [id],
-                (err, resultados) => {
-                    if (err) reject(err);
-                    else resolve(resultados[0] || null);
-                }
-            );
-        });
-    },
+// Insertar nueva dosis aplicada
+router.post('/insertar', function (req, res, next) {
+    const {
+        persona_id,
+        vacuna_id,
+        dosis,
+        fecha,
+        lote = null,
+        centro_salud_id = null,
+        observaciones = "",
+        usuario_registra = null
+    } = req.body;
 
-    // Actualizar una dosis aplicada
-    actualizar(id, vacunaId, dosis, fecha, lote, centroSaludId = null, observaciones = "") {
-        return new Promise((resolve, reject) => {
-            conexion.query(
-                `UPDATE dosis_aplicadas
-                 SET vacuna_id = ?, dosis = ?, fecha = ?, lote = ?, centro_salud_id = ?, observaciones = ?
-                 WHERE id = ?`,
-                [vacunaId, dosis, fecha, lote || null, centroSaludId || null, observaciones || "", id],
-                (err, resultados) => {
-                    if (err) reject(err);
-                    else resolve(resultados.affectedRows);
-                }
-            );
-        });
-    },
-
-    // Eliminar una dosis aplicada por su id
-    eliminar(id) {
-        return new Promise((resolve, reject) => {
-            conexion.query(
-                `DELETE FROM dosis_aplicadas WHERE id = ?`,
-                [id],
-                (err, resultados) => {
-                    if (err) reject(err);
-                    else resolve(resultados.affectedRows);
-                }
-            );
-        });
-    },
-
-    resolverVacunaId(valorVacuna) {
-        return new Promise((resolve, reject) => {
-            if (!valorVacuna) return resolve(null);
-            const limpio = String(valorVacuna).trim();
-            if (/^\d+$/.test(limpio)) {
-                return resolve(Number(limpio));
-            }
-            conexion.query(
-                `SELECT id FROM vacunas
-                 WHERE UPPER(TRIM(nombre)) = UPPER(TRIM(?))
-                    OR UPPER(TRIM(nombre)) LIKE UPPER(CONCAT('%', TRIM(?), '%'))
-                 LIMIT 1`,
-                [limpio, limpio],
-                (err, filas) => {
-                    if (err) return reject(err);
-                    if (filas && filas.length > 0) return resolve(filas[0].id);
-
-                    conexion.query(
-                        `INSERT INTO vacunas (nombre, dosis_requeridas) VALUES (?, 1)`,
-                        [limpio],
-                        (errIns, resIns) => {
-                            if (errIns) return reject(errIns);
-                            resolve(resIns.insertId);
-                        }
-                    );
-                }
-            );
-        });
-    },
-
-    resolverCentroId(valorCentro) {
-        return new Promise((resolve, reject) => {
-            if (!valorCentro || !String(valorCentro).trim()) {
-                return conexion.query(
-                    `SELECT id FROM centros_salud ORDER BY id ASC LIMIT 1`,
-                    (err, filas) => {
-                        if (err) return reject(err);
-                        resolve(filas && filas.length > 0 ? filas[0].id : null);
-                    }
-                );
-            }
-            const limpio = String(valorCentro).trim();
-            if (/^\d+$/.test(limpio)) {
-                return resolve(Number(limpio));
-            }
-            conexion.query(
-                `SELECT id FROM centros_salud
-                 WHERE UPPER(TRIM(id_centro)) = UPPER(TRIM(?))
-                    OR UPPER(TRIM(nombre)) = UPPER(TRIM(?))
-                    OR UPPER(TRIM(nombre)) LIKE UPPER(CONCAT('%', TRIM(?), '%'))
-                 LIMIT 1`,
-                [limpio, limpio, limpio],
-                (err, filas) => {
-                    if (err) return reject(err);
-                    if (filas && filas.length > 0) return resolve(filas[0].id);
-                    conexion.query(
-                        `SELECT id FROM centros_salud ORDER BY id ASC LIMIT 1`,
-                        (errFb, filasFb) => {
-                            if (errFb) return reject(errFb);
-                            resolve(filasFb && filasFb.length > 0 ? filasFb[0].id : null);
-                        }
-                    );
-                }
-            );
-        });
-    },
-
-    async registrarPacienteconVacunas({ paciente, vacunas = [] }) {
-        const limpiarCedula = (val) =>
-            String(val || "")
-                .trim()
-                .toUpperCase()
-                .replace(/^[VE]-\s*/i, "")
-                .replace(/[^0-9A-Z]/g, "");
-
-        const dniLimpio = (paciente.dni || "").trim();
-        const cedulaBase = limpiarCedula(dniLimpio);
-
-        let personaId = await new Promise((resolve, reject) => {
-            conexion.query(
-                `SELECT id FROM personas
-                 WHERE REPLACE(REPLACE(REPLACE(UPPER(TRIM(cedula)), '-', ''), '.', ''), ' ', '') IN (?, CONCAT('V', ?), CONCAT('E', ?))
-                    OR UPPER(TRIM(cedula)) = UPPER(TRIM(?))
-                 LIMIT 1`,
-                [cedulaBase, cedulaBase, cedulaBase, dniLimpio],
-                (err, rows) => {
-                    if (err) return reject(err);
-                    resolve(rows && rows.length > 0 ? rows[0].id : null);
-                }
-            );
-        });
-
-        if (!personaId) {
-            personaId = await new Promise((resolve, reject) => {
-                conexion.query(
-                    `INSERT INTO personas (primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, cedula, fecha_nacimiento, genero, parroquia_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                    [
-                        (paciente.primerNombre || "").trim(),
-                        (paciente.segundoNombre || "").trim() || null,
-                        (paciente.primerApellido || "").trim(),
-                        (paciente.segundoApellido || "").trim() || null,
-                        dniLimpio,
-                        paciente.fechaNacimiento || null,
-                        paciente.genero || "O",
-                        paciente.parroquiaId || null
-                    ],
-                    (err, res) => {
-                        if (err) return reject(err);
-                        resolve(res.insertId);
-                    }
-                );
-            });
-        }
-
-        for (const v of vacunas) {
-            const vacunaId = await this.resolverVacunaId(v.vacuna);
-            const centroId = await this.resolverCentroId(v.centro);
-
-            await new Promise((resolve, reject) => {
-                conexion.query(
-                    `INSERT INTO dosis_aplicadas (persona_id, vacuna_id, dosis, fecha, lote, centro_salud_id, observaciones)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                    [
-                        personaId,
-                        vacunaId,
-                        v.dosis,
-                        v.fecha,
-                        v.lote || null,
-                        centroId,
-                        v.observaciones || ""
-                    ],
-                    (err) => {
-                        if (err) return reject(err);
-                        resolve();
-                    }
-                );
-            });
-        }
-
-        return { personaId, totalVacunas: vacunas.length };
+    if (!persona_id || !vacuna_id || !dosis || !fecha) {
+        return res.status(400).send("Faltan datos obligatorios de la vacunación");
     }
 
-};
+    return vacunasModel
+        .insertar(
+            persona_id,
+            vacuna_id,
+            dosis,
+            fecha,
+            lote,
+            centro_salud_id,
+            observaciones,
+            usuario_registra
+        )
+        .then(() => {
+            return res.redirect("/vacunas");
+        })
+        .catch(err => {
+            console.error("Error registrando la dosis aplicada:", err);
+            return res.status(500).send("Error registrando la dosis aplicada");
+        });
+});
+
+// Registrar paciente y múltiples vacunas desde vacuna.html
+router.post('/registrar-multiple', function (req, res) {
+    const { paciente, vacunas } = req.body || {};
+    if (!paciente || !paciente.dni || !Array.isArray(vacunas) || vacunas.length === 0) {
+        return res.status(400).json({ ok: false, error: "Faltan datos del paciente o las vacunas." });
+    }
+
+    return vacunasModel
+        .registrarPacienteconVacunas({ paciente, vacunas })
+        .then((resultado) => {
+            return res.status(201).json({
+                ok: true,
+                ...resultado,
+                message: `Registro guardado en la base de datos (${resultado.totalVacunas} vacuna(s)).`
+            });
+        })
+        .catch((err) => {
+            console.error("Error en /registrar-multiple:", err);
+            return res.status(500).json({ ok: false, error: "Error guardando en la base de datos." });
+        });
+});
+
+// Ver dosis aplicadas de una persona específica
+router.get('/persona/:personaId', function (req, res, next) {
+    return vacunasModel
+        .obtenerPorPersonaId(req.params.personaId)
+        .then(dosis => {
+            return res.render("vacunas/por_persona", {
+                dosis: dosis,
+                personaId: req.params.personaId
+            });
+        })
+        .catch(err => {
+            console.error("Error obteniendo vacunas de la persona:", err);
+            return res.status(500).send("Error obteniendo vacunas de la persona");
+        });
+});
+
+// Cargar vista de edición de dosis (incluye catálogo por si cambia de vacuna)
+router.get('/editar/:id', function (req, res, next) {
+    return vacunasModel
+        .obtenerPorId(req.params.id)
+        .then(registro => {
+            if (!registro) {
+                return res.status(404).send("No existe el registro de dosis con ese ID");
+            }
+            return vacunasModel
+                .obtenerCatalogoVacunas()
+                .then(catalogo => {
+                    return res.render("vacunas/editar", {
+                        registro: registro,
+                        catalogo: catalogo
+                    });
+                });
+        })
+        .catch(err => {
+            console.error("Error obteniendo el registro de dosis:", err);
+            return res.status(500).send("Error obteniendo el registro de dosis");
+        });
+});
+
+// Actualizar dosis aplicada
+router.post('/actualizar', function (req, res, next) {
+    const {
+        id,
+        vacuna_id,
+        dosis,
+        fecha,
+        lote = null,
+        centro_salud_id = null,
+        observaciones = ""
+    } = req.body;
+
+    if (!id || !vacuna_id || !dosis || !fecha) {
+        return res.status(400).send("No hay suficientes datos para actualizar");
+    }
+
+    return vacunasModel
+        .actualizar(id, vacuna_id, dosis, fecha, lote, centro_salud_id, observaciones)
+        .then(filasAfectadas => {
+            if (!filasAfectadas) {
+                return res.status(404).send("No se encontró la dosis a actualizar");
+            }
+            return res.redirect("/vacunas");
+        })
+        .catch(err => {
+            console.error("Error actualizando la dosis aplicada:", err);
+            return res.status(500).send("Error actualizando la dosis aplicada");
+        });
+});
+
+// Eliminar registro de dosis aplicada
+router.get('/eliminar/:id', function (req, res, next) {
+    return vacunasModel
+        .eliminar(req.params.id)
+        .then(filasAfectadas => {
+            if (!filasAfectadas) {
+                return res.status(404).send("No se encontró el registro a eliminar");
+            }
+            return res.redirect("/vacunas");
+        })
+        .catch(err => {
+            console.error("Error eliminando el registro de dosis:", err);
+            return res.status(500).send("Error eliminando el registro de dosis");
+        });
+});
+
+module.exports = router;
