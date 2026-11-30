@@ -202,19 +202,99 @@
         </div>
     </main>
 
-    <script>
+<script>
+        let pacienteActual = null;
+        let vacunasFaltantesBD = [];
+
+        function ocultarAlertas() {
+            document.getElementById('alertIncomplete').style.display = 'none';
+            document.getElementById('alertDoctorData').style.display = 'none';
+            document.getElementById('alertSuccess').style.display = 'none';
+            document.getElementById('alertGlobalDanger').style.display = 'none';
+        }
+
+        function evaluarEstadoVacunas(vacunas = []) {
+            // Si no hay dosis registradas en BD, cae al modo simulación por si estás probando
+            if (!Array.isArray(vacunas) || vacunas.length === 0) {
+                const sim = document.getElementById('simulacionBD')?.value;
+                return sim === 'incompleto'
+                    ? ['Fiebre Amarilla (Dosis Única)', 'Toxoide Tetánico (Refuerzo)']
+                    : [];
+            }
+
+            // Agrupa dosis aplicadas por vacuna y compara con dosis_requeridas
+            const porVacuna = {};
+            for (const v of vacunas) {
+                const nombre = v.vacuna || 'Vacuna';
+                if (!porVacuna[nombre]) {
+                    porVacuna[nombre] = {
+                        nombre,
+                        requeridas: Number(v.dosis_requeridas) || 1,
+                        aplicadas: 0
+                    };
+                }
+                porVacuna[nombre].aplicadas += 1;
+            }
+
+            return Object.values(porVacuna)
+                .filter(item => item.aplicadas < item.requeridas)
+                .map(item => `${item.nombre} (${item.aplicadas}/${item.requeridas} dosis)`);
+        }
+
         function buscarPaciente() {
             const cedula = document.getElementById('cedulaInput').value.trim();
             const patientCard = document.getElementById('patientCard');
             const cedulaPaciente = document.getElementById('cedulaPaciente');
-            
-            if(cedula !== "") {
-                cedulaPaciente.textContent = cedula;
-                patientCard.style.display = 'block';
-                ocultarAlertas();
-            } else {
+            const estadoVacunasBD = document.getElementById('estadoVacunasBD');
+
+            if (!cedula) {
                 alert("Por favor, ingrese un número de cédula.");
+                return;
             }
+
+            ocultarAlertas();
+
+            fetch('/personas/consultar-expediente', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ cedula })
+            })
+                .then(async (res) => {
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.ok || !data.expediente) {
+                        throw new Error((data.mensaje || "No se encontró el paciente en la base de datos.").replace(/<[^>]+>/g, ''));
+                    }
+                    return data.expediente;
+                })
+                .then((exp) => {
+                    pacienteActual = exp;
+                    vacunasFaltantesBD = evaluarEstadoVacunas(exp.vacunas || []);
+
+                    cedulaPaciente.textContent = exp.cedula || cedula;
+                    document.getElementById('pNombre').textContent = exp.primer_nombre || '-';
+                    document.getElementById('sNombre').textContent = exp.segundo_nombre || '-';
+                    document.getElementById('pApellido').textContent = exp.primer_apellido || '-';
+                    document.getElementById('sApellido').textContent = exp.segundo_apellido || '-';
+
+                    if (vacunasFaltantesBD.length === 0) {
+                        estadoVacunasBD.textContent = "Esquema al día";
+                        estadoVacunasBD.style.color = "#4ade80";
+                    } else {
+                        estadoVacunasBD.textContent = `Faltan ${vacunasFaltantesBD.length} vacuna(s)`;
+                        estadoVacunasBD.style.color = "#f87171";
+                    }
+
+                    patientCard.style.display = 'block';
+                })
+                .catch((err) => {
+                    pacienteActual = null;
+                    vacunasFaltantesBD = [];
+                    patientCard.style.display = 'none';
+                    alert(err.message || "Error consultando el paciente.");
+                });
         }
 
         function toggleDetails(id, isChecked) {
@@ -235,15 +315,13 @@
             }
         }
 
-        function ocultarAlertas() {
-            document.getElementById('alertIncomplete').style.display = 'none';
-            document.getElementById('alertDoctorData').style.display = 'none';
-            document.getElementById('alertSuccess').style.display = 'none';
-            document.getElementById('alertGlobalDanger').style.display = 'none';
-        }
-
-        function procesarSolicitud() {
+        async function procesarSolicitud() {
             ocultarAlertas();
+
+            if (!pacienteActual || !pacienteActual.id) {
+                alert("Primero busca y selecciona un paciente válido en el sistema.");
+                return;
+            }
 
             const examenes = [
                 { id: 'checkLab', emisorId: 'emisorLab', colegiadoId: 'colegiadoLab', statusId: 'statusLab', obsId: 'obsLab', nombre: 'Laboratorio (VDRL / Heces)' },
@@ -254,7 +332,7 @@
 
             const checkboxes = document.querySelectorAll('.exam-checkbox');
             let marcados = 0;
-            checkboxes.forEach(cb => { if(cb.checked) marcados++; });
+            checkboxes.forEach(cb => { if (cb.checked) marcados++; });
 
             if (marcados < 4) {
                 document.getElementById('alertIncomplete').style.display = 'block';
@@ -262,7 +340,6 @@
             }
 
             let examenesSinDatosDoctor = [];
-
             examenes.forEach(exam => {
                 const isChecked = document.getElementById(exam.id).checked;
                 const emisorVal = document.getElementById(exam.emisorId).value.trim();
@@ -281,7 +358,6 @@
                     li.textContent = `• ${nombre}`;
                     listaUl.appendChild(li);
                 });
-
                 document.getElementById('alertDoctorData').style.display = 'block';
                 return;
             }
@@ -309,8 +385,38 @@
                 return;
             }
 
-            const simulacionBD = document.getElementById('simulacionBD').value;
-            const tieneVacunasFaltantes = (simulacionBD === 'incompleto');
+            try {
+                for (const exam of examenes) {
+                    const estatus = document.getElementById(exam.statusId).value;
+                    const emisor = document.getElementById(exam.emisorId).value.trim();
+                    const colegiado = document.getElementById(exam.colegiadoId).value.trim();
+                    const obs = document.getElementById(exam.obsId).value.trim();
+
+                    const res = await fetch('/examenes-medicos/insertar', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            persona_id: pacienteActual.id,
+                            tipo_examen: exam.nombre,
+                            estatus,
+                            especialista: `${emisor} (Col/Mat: ${colegiado})`,
+                            observaciones: obs
+                        })
+                    });
+
+                    if (!res.ok) {
+                        throw new Error(`No se pudo guardar el examen: ${exam.nombre}`);
+                    }
+                }
+            } catch (err) {
+                alert(err.message || "Error guardando los exámenes en la base de datos.");
+                return;
+            }
+
+            const tieneVacunasFaltantes = vacunasFaltantesBD.length > 0;
 
             if (examenesNoAptos.length > 0 || tieneVacunasFaltantes) {
                 const secExam = document.getElementById('sectionExamRejection');
@@ -330,7 +436,18 @@
                     secExam.style.display = 'none';
                 }
 
-                secVaccine.style.display = tieneVacunasFaltantes ? 'block' : 'none';
+                if (tieneVacunasFaltantes) {
+                    const listaVac = secVaccine.querySelector('ul');
+                    if (listaVac) {
+                        listaVac.innerHTML = vacunasFaltantesBD
+                            .map(v => `<li class="rejection-item">• ${v}</li>`)
+                            .join('');
+                    }
+                    secVaccine.style.display = 'block';
+                } else {
+                    secVaccine.style.display = 'none';
+                }
+
                 document.getElementById('alertGlobalDanger').style.display = 'block';
             } else {
                 document.getElementById('alertSuccess').style.display = 'block';

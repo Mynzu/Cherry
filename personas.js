@@ -3,25 +3,44 @@ const conexion = require("../conexion");
 module.exports = {
 
     // Consultar datos del ciudadano + vacunas aplicadas desde dosis_aplicadas y vacunas
-    consultarExpedientePaciente(primerNombre, segundoNombre, primerApellido, segundoApellido, cedula) {
+consultarExpedientePaciente(primerNombre, segundoNombre, primerApellido, segundoApellido, cedula) {
         return new Promise((resolve, reject) => {
+            const limpiarCedula = (val) =>
+                String(val || "")
+                    .trim()
+                    .toUpperCase()
+                    .replace(/^[VE]-\s*/i, "")
+                    .replace(/[^0-9A-Z]/g, "");
+
+            const cedulaLimpia = limpiarCedula(cedula);
+            const pNombre = String(primerNombre || "").trim().toUpperCase();
+            const sNombre = String(segundoNombre || "").trim().toUpperCase();
+            const pApellido = String(primerApellido || "").trim().toUpperCase();
+            const sApellido = String(segundoApellido || "").trim().toUpperCase();
+
             const sqlPersona = `
                 SELECT id, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, cedula, fecha_nacimiento, genero, parroquia_id
                 FROM personas
-                WHERE primer_nombre = ?
-                  AND IFNULL(segundo_nombre, '') = ?
-                  AND primer_apellido = ?
-                  AND IFNULL(segundo_apellido, '') = ?
-                  AND cedula = ?
+                WHERE REPLACE(REPLACE(REPLACE(UPPER(TRIM(cedula)), '-', ''), '.', ''), ' ', '') IN (?, CONCAT('V', ?), CONCAT('E', ?))
+                   OR UPPER(TRIM(cedula)) = UPPER(TRIM(?))
             `;
 
             conexion.query(
                 sqlPersona,
-                [primerNombre, segundoNombre || '', primerApellido, segundoApellido || '', cedula],
+                [cedulaLimpia, cedulaLimpia, cedulaLimpia, String(cedula || "").trim()],
                 (err, resultados) => {
                     if (err) return reject(err);
-                    const persona = resultados[0];
-                    if (!persona) return resolve(null);
+                    if (!resultados || resultados.length === 0) return resolve(null);
+
+                    // Prioriza coincidencia de nombre y apellido si vienen en la consulta
+                    const persona =
+                        resultados.find((p) => {
+                            const matchPN = !pNombre || String(p.primer_nombre || "").trim().toUpperCase() === pNombre;
+                            const matchPA = !pApellido || String(p.primer_apellido || "").trim().toUpperCase() === pApellido;
+                            const matchSN = !sNombre || String(p.segundo_nombre || "").trim().toUpperCase() === sNombre;
+                            const matchSA = !sApellido || String(p.segundo_apellido || "").trim().toUpperCase() === sApellido;
+                            return matchPN && matchPA && matchSN && matchSA;
+                        }) || resultados[0];
 
                     const sqlVacunas = `
                         SELECT d.id, v.nombre AS vacuna, v.dosis_requeridas, d.dosis, d.fecha, d.lote, c.nombre AS centro_salud, d.observaciones
@@ -41,12 +60,21 @@ module.exports = {
             );
         });
     },
-
+    
     insertar(primerNombre, segundoNombre, primerApellido, segundoApellido, cedula, fechaNacimiento, genero, parroquiaId = null) {
         return new Promise((resolve, reject) => {
             conexion.query(
                 `INSERT INTO personas (primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, cedula, fecha_nacimiento, genero, parroquia_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                [primerNombre, segundoNombre || '', primerApellido, segundoApellido || '', cedula, fechaNacimiento, genero, parroquiaId || null],
+                [
+                    (primerNombre || "").trim(),
+                    (segundoNombre || "").trim() || null,
+                    (primerApellido || "").trim(),
+                    (segundoApellido || "").trim() || null,
+                    (cedula || "").trim(),
+                    fechaNacimiento,
+                    genero,
+                    parroquiaId || null
+                ],
                 (err, resultados) => {
                     if (err) reject(err);
                     else resolve(resultados.insertId);
@@ -58,7 +86,7 @@ module.exports = {
     obtener() {
         return new Promise((resolve, reject) => {
             conexion.query(
-                `SELECT id, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, cedula, fecha_nacimiento, genero, parroquia_id FROM personas`,
+                `SELECT id, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, cedula, fecha_nacimiento, genero, parroquia_id FROM personas ORDER BY id ASC`,
                 (err, resultados) => {
                     if (err) reject(err);
                     else resolve(resultados);
@@ -71,10 +99,10 @@ module.exports = {
         return new Promise((resolve, reject) => {
             conexion.query(
                 `SELECT id, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, cedula, fecha_nacimiento, genero, parroquia_id FROM personas WHERE cedula = ?`,
-                [cedula],
+                [(cedula || "").trim()],
                 (err, resultados) => {
                     if (err) reject(err);
-                    else resolve(resultados[0]);
+                    else resolve(resultados[0] || null);
                 }
             );
         });
@@ -87,7 +115,7 @@ module.exports = {
                 [id],
                 (err, resultados) => {
                     if (err) reject(err);
-                    else resolve(resultados[0]);
+                    else resolve(resultados[0] || null);
                 }
             );
         });
@@ -97,10 +125,20 @@ module.exports = {
         return new Promise((resolve, reject) => {
             conexion.query(
                 `UPDATE personas SET primer_nombre = ?, segundo_nombre = ?, primer_apellido = ?, segundo_apellido = ?, cedula = ?, fecha_nacimiento = ?, genero = ?, parroquia_id = ? WHERE id = ?`,
-                [primerNombre, segundoNombre || '', primerApellido, segundoApellido || '', cedula, fechaNacimiento, genero, parroquiaId || null, id],
-                (err) => {
+                [
+                    (primerNombre || "").trim(),
+                    (segundoNombre || "").trim() || null,
+                    (primerApellido || "").trim(),
+                    (segundoApellido || "").trim() || null,
+                    (cedula || "").trim(),
+                    fechaNacimiento,
+                    genero,
+                    parroquiaId || null,
+                    id
+                ],
+                (err, resultados) => {
                     if (err) reject(err);
-                    else resolve();
+                    else resolve(resultados.affectedRows);
                 }
             );
         });
@@ -111,9 +149,9 @@ module.exports = {
             conexion.query(
                 `DELETE FROM personas WHERE id = ?`,
                 [id],
-                (err) => {
+                (err, resultados) => {
                     if (err) reject(err);
-                    else resolve();
+                    else resolve(resultados.affectedRows);
                 }
             );
         });

@@ -25,40 +25,62 @@
                     <p style="font-size: 0.9rem; color: rgba(255,255,255,0.7);">Ingrese sus datos personales para verificar</p>
                 </div>
 
-                <form id="form-consulta-publica" action="/personas/consultar-expediente" method="POST">
-                <!-- Primer y Segundo Nombre -->
-                <div class="form-row-grid">
-                    <div>
-                        <label for="primerNombre" class="form-label">Primer Nombre</label>
-                        <input type="text" id="primerNombre" name="primer_nombre" class="form-control" placeholder="Ej: Albert" required>
+                <form id="form-consulta-publica">
+                    <!-- Primer y Segundo Nombre -->
+                    <div class="form-row-grid">
+                        <div>
+                            <label for="primerNombre" class="form-label">Primer Nombre</label>
+                            <input type="text" id="primerNombre" class="form-control" placeholder="Ej: Albert" required>
+                        </div>
+                        <div>
+                            <label for="segundoNombre" class="form-label">Segundo Nombre</label>
+                            <input type="text" id="segundoNombre" class="form-control" placeholder="Ej: jose">
+                        </div>
                     </div>
-                    <div>
-                        <label for="segundoNombre" class="form-label">Segundo Nombre</label>
-                        <input type="text" id="segundoNombre" name="segundo_nombre" class="form-control" placeholder="Ej: Jose">
+
+                    <!-- Primer y Segundo Apellido -->
+                    <div class="form-row-grid">
+                        <div>
+                            <label for="primerApellido" class="form-label">Primer Apellido</label>
+                            <input type="text" id="primerApellido" class="form-control" placeholder="Ej: Blanco" required>
+                        </div>
+                        <div>
+                            <label for="segundoApellido" class="form-label">Segundo Apellido</label>
+                            <input type="text" id="segundoApellido" class="form-control" placeholder="Ej: Cordova">
+                        </div>
                     </div>
+
+                    <!-- Cédula -->
+                    <div class="mb-4">
+                        <label for="cedula" class="form-label">Cédula de Identidad</label>
+                        <input type="text" id="cedula" class="form-control" placeholder="Ej: V-32128027" required>
+                    </div>
+
+                    <button type="submit" class="btn-submit" id="btn-consultar">Consultar Estado</button>
+                    <a href="index.html" class="btn-submit" style="display: block; text-align: center; text-decoration: none; background-color: rgba(255,255,255,0.15); margin-bottom: 0;">Volver al Inicio</a>
+                </form>
+
+                <!-- Ficha del Resultado -->
+                <div id="resultado-card" class="result-card">
+                    <h3>Expediente Clínico de Vacunación</h3>
+                    
+                    <div style="margin-bottom: 12px; font-size: 0.92rem; border-bottom: 1px dashed rgba(255,255,255,0.15); padding-bottom: 8px;">
+                        <div><strong>Paciente:</strong> <span id="res-nombre-completo" style="color: #90e0ef;"></span></div>
+                        <div><strong>Cédula:</strong> <span id="res-cedula"></span></div>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <strong style="color: #38bdf8;">Historial Completo de Vacunas:</strong>
+                        <span id="res-total-vacunas" style="background: #0d6efd; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;"></span>
+                    </div>
+
+                    <div id="lista-vacunas-container" class="vaccines-scroll-list"></div>
                 </div>
 
-                <!-- Primer y Segundo Apellido -->
-                <div class="form-row-grid">
-                    <div>
-                        <label for="primerApellido" class="form-label">Primer Apellido</label>
-                        <input type="text" id="primerApellido" name="primer_apellido" class="form-control" placeholder="Ej: Blanco" required>
-                    </div>
-                    <div>
-                        <label for="segundoApellido" class="form-label">Segundo Apellido</label>
-                        <input type="text" id="segundoApellido" name="segundo_apellido" class="form-control" placeholder="Ej: Cordova">
-                    </div>
+                <!-- Mensaje de Error / Coincidencia Fallida -->
+                <div id="error-card" class="error-card">
+                     <span id="error-texto">No se encontraron registros de vacunación asociados a esta cédula.</span>
                 </div>
-
-                <!-- Cédula -->
-                <div class="mb-4">
-                    <label for="cedula" class="form-label">Cédula de Identidad</label>
-                    <input type="text" id="cedula" name="cedula" class="form-control" placeholder="Ej: V-32128027" required>
-                </div>
-
-                <button type="submit" class="btn-submit">Consultar Estado</button>
-                <a href="/" class="btn-submit" style="display: block; text-align: center; text-decoration: none; background-color: rgba(255,255,255,0.15); margin-bottom: 0;">Volver al Inicio</a>
-            </form>
 
             </div>
         </div>
@@ -101,70 +123,42 @@ const datosPorDefecto = [
 ];
 
 const formConsulta = document.getElementById('form-consulta-publica');
+const btnConsultar = document.getElementById('btn-consultar');
 const resCard = document.getElementById('resultado-card');
 const errCard = document.getElementById('error-card');
 const errorTexto = document.getElementById('error-texto');
 const listaVacunasContainer = document.getElementById('lista-vacunas-container');
 
-// Función para limpiar texto genérico (quita espacios extra y pasa a minúsculas)
 const normalizar = (txt) => (txt || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
-
-// Función para extraer solo los números de una cédula (ej: "V-32128027" o "v-32128027" pasa a "32128027")
 const extraerNumeros = (txt) => (txt || '').toString().replace(/[^0-9]/g, '');
 
-formConsulta.addEventListener('submit', (e) => {
-    e.preventDefault();
+function mostrarError(htmlMensaje) {
+    resCard.style.display = 'none';
+    errorTexto.innerHTML = htmlMensaje;
+    errCard.style.display = 'block';
+}
 
-    // 1. Obtener valores ingresados
-    const cedulaIngresada = document.getElementById('cedula').value;
-    const pNombreIngresado = normalizar(document.getElementById('primerNombre').value);
-    const sNombreIngresado = normalizar(document.getElementById('segundoNombre').value);
-    const pApellidoIngresado = normalizar(document.getElementById('primerApellido').value);
-    const sApellidoIngresado = normalizar(document.getElementById('segundoApellido').value);
+function pintarResultado(exp) {
+    const pNombre = exp.primer_nombre || exp.primerNombre || '';
+    const sNombre = exp.segundo_nombre || exp.segundoNombre || '';
+    const pApellido = exp.primer_apellido || exp.primerApellido || '';
+    const sApellido = exp.segundo_apellido || exp.segundoApellido || '';
 
-    const numerosCedulaIngresada = extraerNumeros(cedulaIngresada);
+    const nombreCompleto = `${pNombre} ${sNombre} ${pApellido} ${sApellido}`
+        .replace(/\s+/g, ' ')
+        .trim();
 
-    // Cargar base de datos (localStorage o default)
-    let baseDatos = JSON.parse(localStorage.getItem('registros_vacunacion_multiples')) || datosPorDefecto;
-
-    // 2. Buscar el registro comparando UNICAMENTE los números de la cédula (así ignoramos si pusieron V, v, guiones o espacios)
-    const registroEncontrado = baseDatos.find(item => {
-        return extraerNumeros(item.cedula) === numerosCedulaIngresada;
-    });
-
-    if (!registroEncontrado) {
-        resCard.style.display = 'none';
-        errorTexto.textContent = `No se encontró ningún registro asociado a la cédula "${cedulaIngresada}".`;
-        errCard.style.display = 'block';
-        return;
-    }
-
-    // 3. Validar nombres y apellidos ignorando mayúsculas/minúsculas y espacios
-    const coincidePNombre = (pNombreIngresado === normalizar(registroEncontrado.primerNombre));
-    const coincideSNombre = (sNombreIngresado === normalizar(registroEncontrado.segundoNombre));
-    const coincidePApellido = (pApellidoIngresado === normalizar(registroEncontrado.primerApellido));
-    const coincideSApellido = (sApellidoIngresado === normalizar(registroEncontrado.segundoApellido));
-
-    if (!coincidePNombre || !coincideSNombre || !coincidePApellido || !coincideSApellido) {
-        resCard.style.display = 'none';
-        errorTexto.innerHTML = `<strong>Error:</strong> Los datos ingresados no coinciden exactamente con los registros oficiales de la cédula <strong>${registroEncontrado.cedula}</strong>. Verifique la ortografía.`;
-        errCard.style.display = 'block';
-        return;
-    }
-
-    // 4. Si todo es correcto, desplegar la tarjeta de resultado con las vacunas
-    const nombreCompleto = `${registroEncontrado.primerNombre} ${registroEncontrado.segundoNombre || ''} ${registroEncontrado.primerApellido} ${registroEncontrado.segundoApellido || ''}`.replace(/\s+/g, ' ').trim();
-    
     document.getElementById('res-nombre-completo').textContent = nombreCompleto;
-    document.getElementById('res-cedula').textContent = registroEncontrado.cedula;
+    document.getElementById('res-cedula').textContent = exp.cedula || exp.dni || '';
 
-    const vacunas = registroEncontrado.vacunas || [];
+    const vacunas = Array.isArray(exp.vacunas) ? exp.vacunas : [];
     document.getElementById('res-total-vacunas').textContent = `${vacunas.length} Registradas`;
     listaVacunasContainer.innerHTML = '';
 
     if (vacunas.length > 0) {
         const vacunasOrdenadas = [...vacunas].reverse();
         vacunasOrdenadas.forEach((vac) => {
+            const centroNombre = vac.centro_salud || vac.centro || 'No especificado';
             const itemCard = document.createElement('div');
             itemCard.className = 'vaccine-item-card';
             itemCard.style.cssText = 'background: rgba(255,255,255,0.05); padding: 10px; border-radius: 8px; margin-top: 8px;';
@@ -175,7 +169,7 @@ formConsulta.addEventListener('submit', (e) => {
                 </div>
                 <div style="margin-top: 6px; color: #e2e8f0; font-size: 0.85rem;">
                     <strong>Fecha:</strong> ${vac.fecha} | <strong>Lote:</strong> ${vac.lote || 'N/A'}<br>
-                    <strong>Centro:</strong> ${vac.centro}<br>
+                    <strong>Centro:</strong> ${centroNombre}<br>
                     ${vac.observaciones ? `<em style="color: #a5b4fc; font-size: 0.83rem;">Obs: ${vac.observaciones}</em>` : ''}
                 </div>
             `;
@@ -187,6 +181,95 @@ formConsulta.addEventListener('submit', (e) => {
 
     errCard.style.display = 'none';
     resCard.style.display = 'block';
+}
+
+function consultarLocal(cedulaIngresada, pNombreIngresado, sNombreIngresado, pApellidoIngresado, sApellidoIngresado) {
+    const numerosCedulaIngresada = extraerNumeros(cedulaIngresada);
+    const guardados = JSON.parse(localStorage.getItem('registros_vacunacion_multiples'));
+    const baseDatos = Array.isArray(guardados) && guardados.length > 0 ? guardados : datosPorDefecto;
+
+    const registroEncontrado = baseDatos.find(item => {
+        const cedItem = item.cedula || item.dni || '';
+        return extraerNumeros(cedItem) === numerosCedulaIngresada ||
+               normalizar(cedItem) === normalizar(cedulaIngresada);
+    });
+
+    if (!registroEncontrado) {
+        mostrarError(`No se encontró ningún registro asociado a la cédula "<strong>${cedulaIngresada}</strong>".`);
+        return;
+    }
+
+    const coincidePNombre = !pNombreIngresado || pNombreIngresado === normalizar(registroEncontrado.primerNombre);
+    const coincidePApellido = !pApellidoIngresado || pApellidoIngresado === normalizar(registroEncontrado.primerApellido);
+    const coincideSNombre = !sNombreIngresado || sNombreIngresado === normalizar(registroEncontrado.segundoNombre);
+    const coincideSApellido = !sApellidoIngresado || sApellidoIngresado === normalizar(registroEncontrado.segundoApellido);
+
+    if (!coincidePNombre || !coincidePApellido || !coincideSNombre || !coincideSApellido) {
+        mostrarError(`<strong>Error:</strong> Los datos ingresados no coinciden con los registros de la cédula <strong>${registroEncontrado.cedula || registroEncontrado.dni}</strong>. Verifique el nombre o apellido.`);
+        return;
+    }
+
+    pintarResultado(registroEncontrado);
+}
+
+formConsulta.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const cedulaIngresada = document.getElementById('cedula').value.trim();
+    const pNombreRaw = document.getElementById('primerNombre').value.trim();
+    const sNombreRaw = document.getElementById('segundoNombre').value.trim();
+    const pApellidoRaw = document.getElementById('primerApellido').value.trim();
+    const sApellidoRaw = document.getElementById('segundoApellido').value.trim();
+
+    btnConsultar.disabled = true;
+    btnConsultar.textContent = 'Consultando...';
+
+    try {
+        const res = await fetch('/personas/consultar-expediente', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify({
+                primer_nombre: pNombreRaw,
+                segundo_nombre: sNombreRaw,
+                primer_apellido: pApellidoRaw,
+                segundo_apellido: sApellidoRaw,
+                cedula: cedulaIngresada
+            })
+        });
+
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+            throw new Error('Respuesta no JSON');
+        }
+
+        const data = await res.json();
+
+        if (res.ok && data.ok && data.expediente) {
+            pintarResultado(data.expediente);
+        } else {
+            consultarLocal(
+                cedulaIngresada,
+                normalizar(pNombreRaw),
+                normalizar(sNombreRaw),
+                normalizar(pApellidoRaw),
+                normalizar(sApellidoRaw)
+            );
+        }
+    } catch (err) {
+        consultarLocal(
+            cedulaIngresada,
+            normalizar(pNombreRaw),
+            normalizar(sNombreRaw),
+            normalizar(pApellidoRaw),
+            normalizar(sApellidoRaw)
+        );
+    } finally {
+        btnConsultar.disabled = false;
+        btnConsultar.textContent = 'Consultar Estado';
+    }
 });
 </script>
 

@@ -109,7 +109,7 @@ module.exports = {
                 [id],
                 (err, resultados) => {
                     if (err) reject(err);
-                    else resolve(resultados[0]);
+                    else resolve(resultados[0] || null);
                 }
             );
         });
@@ -123,26 +123,169 @@ module.exports = {
                  SET vacuna_id = ?, dosis = ?, fecha = ?, lote = ?, centro_salud_id = ?, observaciones = ?
                  WHERE id = ?`,
                 [vacunaId, dosis, fecha, lote || null, centroSaludId || null, observaciones || "", id],
-                (err) => {
+                (err, resultados) => {
                     if (err) reject(err);
-                    else resolve();
+                    else resolve(resultados.affectedRows);
                 }
             );
         });
     },
-    
-    // Suspender una vacuna (cambiar su estado a 'suspendido')
-    suspender(id) {
+
+    // Eliminar una dosis aplicada por su id
+    eliminar(id) {
         return new Promise((resolve, reject) => {
             conexion.query(
-                `UPDATE vacunas SET estado = 'suspendido' WHERE id = ?`,
+                `DELETE FROM dosis_aplicadas WHERE id = ?`,
                 [id],
-                (err) => {
+                (err, resultados) => {
                     if (err) reject(err);
-                    else resolve();
+                    else resolve(resultados.affectedRows);
                 }
             );
         });
+    },
+
+    resolverVacunaId(valorVacuna) {
+        return new Promise((resolve, reject) => {
+            if (!valorVacuna) return resolve(null);
+            const limpio = String(valorVacuna).trim();
+            if (/^\d+$/.test(limpio)) {
+                return resolve(Number(limpio));
+            }
+            conexion.query(
+                `SELECT id FROM vacunas
+                 WHERE UPPER(TRIM(nombre)) = UPPER(TRIM(?))
+                    OR UPPER(TRIM(nombre)) LIKE UPPER(CONCAT('%', TRIM(?), '%'))
+                 LIMIT 1`,
+                [limpio, limpio],
+                (err, filas) => {
+                    if (err) return reject(err);
+                    if (filas && filas.length > 0) return resolve(filas[0].id);
+
+                    conexion.query(
+                        `INSERT INTO vacunas (nombre, dosis_requeridas) VALUES (?, 1)`,
+                        [limpio],
+                        (errIns, resIns) => {
+                            if (errIns) return reject(errIns);
+                            resolve(resIns.insertId);
+                        }
+                    );
+                }
+            );
+        });
+    },
+
+    resolverCentroId(valorCentro) {
+        return new Promise((resolve, reject) => {
+            if (!valorCentro || !String(valorCentro).trim()) {
+                return conexion.query(
+                    `SELECT id FROM centros_salud ORDER BY id ASC LIMIT 1`,
+                    (err, filas) => {
+                        if (err) return reject(err);
+                        resolve(filas && filas.length > 0 ? filas[0].id : null);
+                    }
+                );
+            }
+            const limpio = String(valorCentro).trim();
+            if (/^\d+$/.test(limpio)) {
+                return resolve(Number(limpio));
+            }
+            conexion.query(
+                `SELECT id FROM centros_salud
+                 WHERE UPPER(TRIM(id_centro)) = UPPER(TRIM(?))
+                    OR UPPER(TRIM(nombre)) = UPPER(TRIM(?))
+                    OR UPPER(TRIM(nombre)) LIKE UPPER(CONCAT('%', TRIM(?), '%'))
+                 LIMIT 1`,
+                [limpio, limpio, limpio],
+                (err, filas) => {
+                    if (err) return reject(err);
+                    if (filas && filas.length > 0) return resolve(filas[0].id);
+                    conexion.query(
+                        `SELECT id FROM centros_salud ORDER BY id ASC LIMIT 1`,
+                        (errFb, filasFb) => {
+                            if (errFb) return reject(errFb);
+                            resolve(filasFb && filasFb.length > 0 ? filasFb[0].id : null);
+                        }
+                    );
+                }
+            );
+        });
+    },
+
+    async registrarPacienteconVacunas({ paciente, vacunas = [] }) {
+        const limpiarCedula = (val) =>
+            String(val || "")
+                .trim()
+                .toUpperCase()
+                .replace(/^[VE]-\s*/i, "")
+                .replace(/[^0-9A-Z]/g, "");
+
+        const dniLimpio = (paciente.dni || "").trim();
+        const cedulaBase = limpiarCedula(dniLimpio);
+
+        let personaId = await new Promise((resolve, reject) => {
+            conexion.query(
+                `SELECT id FROM personas
+                 WHERE REPLACE(REPLACE(REPLACE(UPPER(TRIM(cedula)), '-', ''), '.', ''), ' ', '') IN (?, CONCAT('V', ?), CONCAT('E', ?))
+                    OR UPPER(TRIM(cedula)) = UPPER(TRIM(?))
+                 LIMIT 1`,
+                [cedulaBase, cedulaBase, cedulaBase, dniLimpio],
+                (err, rows) => {
+                    if (err) return reject(err);
+                    resolve(rows && rows.length > 0 ? rows[0].id : null);
+                }
+            );
+        });
+
+        if (!personaId) {
+            personaId = await new Promise((resolve, reject) => {
+                conexion.query(
+                    `INSERT INTO personas (primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, cedula, fecha_nacimiento, genero, parroquia_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [
+                        (paciente.primerNombre || "").trim(),
+                        (paciente.segundoNombre || "").trim() || null,
+                        (paciente.primerApellido || "").trim(),
+                        (paciente.segundoApellido || "").trim() || null,
+                        dniLimpio,
+                        paciente.fechaNacimiento || null,
+                        paciente.genero || "O",
+                        paciente.parroquiaId || null
+                    ],
+                    (err, res) => {
+                        if (err) return reject(err);
+                        resolve(res.insertId);
+                    }
+                );
+            });
+        }
+
+        for (const v of vacunas) {
+            const vacunaId = await this.resolverVacunaId(v.vacuna);
+            const centroId = await this.resolverCentroId(v.centro);
+
+            await new Promise((resolve, reject) => {
+                conexion.query(
+                    `INSERT INTO dosis_aplicadas (persona_id, vacuna_id, dosis, fecha, lote, centro_salud_id, observaciones)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                    [
+                        personaId,
+                        vacunaId,
+                        v.dosis,
+                        v.fecha,
+                        v.lote || null,
+                        centroId,
+                        v.observaciones || ""
+                    ],
+                    (err) => {
+                        if (err) return reject(err);
+                        resolve();
+                    }
+                );
+            });
+        }
+
+        return { personaId, totalVacunas: vacunas.length };
     }
 
 };

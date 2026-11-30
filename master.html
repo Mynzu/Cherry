@@ -6,14 +6,14 @@
     <title>Master - Panel de Administración</title>
     <!-- Vue.js 3 -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <link rel="stylesheet" href="../public/stylesheet/masterstyle.css">
+    <link rel="stylesheet" href="/stylesheet/masterstyle.css">
 </head>
 <body>
 
     <div id="app">
         <!-- Fondo animado/imagen -->
         <div class="bg-gif-container">
-            <img src="fondo.gif" alt="Fondo interactivo">
+            <img :src="fondoUrl" alt="Fondo interactivo" @error="onErrorFondo">
         </div>
 
         <div class="bg-overlay"></div>
@@ -27,138 +27,198 @@
                 <a href="#" class="menu-btn" :class="{ active: seccionActual === 'modificar' }" @click.prevent="seccionActual = 'modificar'">Modificar Datos</a>
                 <a href="#" class="menu-btn" :class="{ active: seccionActual === 'transferir' }" @click.prevent="seccionActual = 'transferir'">Transferir Persona</a>
                 <a href="#" class="menu-btn" :class="{ active: seccionActual === 'correo' }" @click.prevent="seccionActual = 'correo'">Enviar Correo</a>
-                <a href="#" class="menu-btn" :class="{ active: seccionActual === 'bitacora' }" @click.prevent="seccionActual = 'bitacora'">Bitácora</a>
+                <a href="#" class="menu-btn" :class="{ active: seccionActual === 'bitacora' }" @click.prevent="cargarBitacora">Bitácora</a>
                 
-                <a href="index.html" class="menu-btn logout-btn">← Volver al Inicio</a>
+                <a href="/" class="menu-btn logout-btn">← Volver al Inicio</a>
             </div>
 
             <!-- Tarjeta Derecha Dinámica -->
             <div class="right-data-card">
                 
-                <!-- Ingresar -->
+                <!-- Ingresar Trabajador (autorizado con contraseña del Master) -->
                 <div v-if="seccionActual === 'ingresar'" class="form-section">
-                    <h2>Master</h2>
-                    <form @submit.prevent="procesarFormulario('Ingresar Master')">
+                    <h2>Ingresar Trabajador</h2>
+                    <form @submit.prevent="registrarTrabajador">
                         <div class="input-group">
-                            <label for="usuario">Primer Nombre</label>
-                            <input id="usuario" v-model="formIngresar.primerNombre" type="text" placeholder="Ingrese su primer nombre" required>
+                            <label for="primerNombre">Primer Nombre</label>
+                            <input id="primerNombre" v-model="formTrabajador.primer_nombre" type="text" placeholder="Ej: Keynner" required>
                         </div>
                         <div class="input-group">
                             <label for="segundoNombre">Segundo Nombre</label>
-                            <input id="segundoNombre" v-model="formIngresar.segundoNombre" type="text" placeholder="Ingrese su segundo nombre" required>
+                            <input id="segundoNombre" v-model="formTrabajador.segundo_nombre" type="text" placeholder="Ej: Miguel">
                         </div>
                         <div class="input-group">
                             <label for="primerApellido">Primer Apellido</label>
-                            <input id="primerApellido" v-model="formIngresar.primerApellido" type="text" placeholder="Ingrese su primer apellido" required>
+                            <input id="primerApellido" v-model="formTrabajador.primer_apellido" type="text" placeholder="Ej: Lopez" required>
                         </div>
                         <div class="input-group">
                             <label for="segundoApellido">Segundo Apellido</label>
-                            <input id="segundoApellido" v-model="formIngresar.segundoApellido" type="text" placeholder="Ingrese su segundo apellido" required>
+                            <input id="segundoApellido" v-model="formTrabajador.segundo_apellido" type="text" placeholder="Ej: Heredia">
                         </div>
                         <div class="input-group">
-                            <label for="region">Código Regional</label>
-                            <input id="region" v-model="formIngresar.region" type="text" placeholder="Ej: REG-ARAGUA">
+                            <label for="cedulaTrabajador">Cédula</label>
+                            <input id="cedulaTrabajador" v-model="formTrabajador.cedula" type="text" placeholder="Ej: V-29845110">
                         </div>
                         <div class="input-group">
-                            <label for="centro">ID del Centro Médico</label>
-                            <input id="centro" v-model="formIngresar.centro" type="text" placeholder="Ej: HOSP-021">
+                            <label for="rolTrabajador">Rol</label>
+                            <select id="rolTrabajador" v-model="formTrabajador.rol" @change="sincronizarPrefijoIngreso">
+                                <option value="centro">centro (HOSP)</option>
+                                <option value="subregion">subregion (REG)</option>
+                            </select>
                         </div>
                         <div class="input-group">
-                            <label for="password">Contraseña</label>
-                            <input id="password" v-model="formIngresar.password" type="password" placeholder="Ingrese su contraseña" required>
+                            <label for="centroTrabajador">
+                                {{ formTrabajador.rol === 'subregion' ? 'Código Regional (REG-...)' : 'ID del Centro Médico (HOSP-...)' }}
+                            </label>
+                            <input
+                                id="centroTrabajador"
+                                v-model="formTrabajador.centro"
+                                type="text"
+                                :placeholder="formTrabajador.rol === 'subregion' ? 'Ej: REG-ARAGUA' : 'Ej: HOSP-1'"
+                            >
                         </div>
-                        <button type="submit" class="submit-btn">Iniciar Sesión</button>
+                        <div class="input-group">
+                            <label for="passwordTrabajador">Contraseña del Trabajador</label>
+                            <input id="passwordTrabajador" v-model="formTrabajador.contrasena" type="password" placeholder="111111">
+                        </div>
+                        <div class="input-group">
+                            <label for="claveMaster">Contraseña del Master</label>
+                            <input id="claveMaster" v-model="formTrabajador.clave_master" type="password" placeholder="123456" required>
+                        </div>
+
+                        <p v-if="mensajeRegistro.texto" :style="{ color: mensajeRegistro.ok ? '#90e0ef' : '#ff758f', fontSize: '0.82rem', marginBottom: '6px' }">
+                            {{ mensajeRegistro.texto }}
+                        </p>
+
+                        <button type="submit" class="submit-btn" :disabled="enviandoTrabajador">
+                            {{ enviandoTrabajador ? 'Guardando...' : 'Registrar Trabajador' }}
+                        </button>
                     </form>
                 </div>
 
-                <!-- Modificar Datos -->
+<!-- Modificar Datos -->
                 <div v-if="seccionActual === 'modificar'" class="form-section">
                     <h2>Modificar Datos de Personal</h2>
 
                     <form v-if="!personaEncontrada" @submit.prevent="buscarPersona">
                         <div class="input-group">
-                            <label for="buscarRegistro">Ingrese su cédula o código para buscar</label>
-                            <input id="buscarRegistro" v-model="busquedaInput" type="text" placeholder="Ingrese Cédula o Código (Ej: 12345)" required>
+                            <label for="buscarRegistro">Ingrese cédula o usuario del trabajador</label>
+                            <input id="buscarRegistro" v-model="busquedaInput" type="text" placeholder="Ej: 31903691 o V-32128027" required>
                         </div>
                         <button type="submit" class="submit-btn">Buscar en el Sistema</button>
                     </form>
 
                     <form v-else @submit.prevent="guardarModificacion">
                         <p style="font-size: 0.85rem; color: #90e0ef; margin-bottom: 12px;">
-                            Registro encontrado. Modifique los campos necesarios:
+                            Trabajador encontrado. Modifique los campos necesarios:
                         </p>
 
                         <div class="input-group">
-                            <label>Primer Nombre</label>
-                            <input v-model="personaSeleccionada.primerNombre" type="text" required>
+                            <label for="modPrimerNombre">Primer Nombre</label>
+                            <input id="modPrimerNombre" v-model="personaSeleccionada.primerNombre" type="text" required>
                         </div>
 
                         <div class="input-group">
-                            <label>Segundo Nombre</label>
-                            <input v-model="personaSeleccionada.segundoNombre" type="text" required>
+                            <label for="modSegundoNombre">Segundo Nombre</label>
+                            <input id="modSegundoNombre" v-model="personaSeleccionada.segundoNombre" type="text">
                         </div>
 
                         <div class="input-group">
-                            <label>Primer Apellido</label>
-                            <input v-model="personaSeleccionada.primerApellido" type="text" required>
+                            <label for="modPrimerApellido">Primer Apellido</label>
+                            <input id="modPrimerApellido" v-model="personaSeleccionada.primerApellido" type="text" required>
                         </div>
 
                         <div class="input-group">
-                            <label>Segundo Apellido</label>
-                            <input v-model="personaSeleccionada.segundoApellido" type="text" required>
+                            <label for="modSegundoApellido">Segundo Apellido</label>
+                            <input id="modSegundoApellido" v-model="personaSeleccionada.segundoApellido" type="text">
                         </div>
 
                         <div class="input-group">
-                            <label>Cédula</label>
-                            <input v-model="personaSeleccionada.cedula" type="text" required>
+                            <label for="modCedula">Cédula</label>
+                            <input id="modCedula" v-model="personaSeleccionada.cedula" type="text" required>
                         </div>
 
                         <div class="input-group">
-                            <label>Área / Departamento Asignado</label>
-                            <input v-model="personaSeleccionada.area" type="text" required>
+                            <label for="modRol">Rol</label>
+                            <select id="modRol" v-model="personaSeleccionada.rol" @change="sincronizarPrefijoModificacion">
+                                <option value="centro">centro (HOSP)</option>
+                                <option value="subregion">subregion (REG)</option>
+                                <option value="master">master</option>
+                            </select>
+                        </div>
+
+                        <div class="input-group" v-if="personaSeleccionada.rol !== 'master'">
+                            <label for="modCentro">
+                                {{ personaSeleccionada.rol === 'subregion' ? 'Código Regional (REG-...)' : 'ID del Centro Médico (HOSP-...)' }}
+                            </label>
+                            <input
+                                id="modCentro"
+                                v-model="personaSeleccionada.centro"
+                                type="text"
+                                :placeholder="personaSeleccionada.rol === 'subregion' ? 'Ej: REG-ARAGUA' : 'Ej: HOSP-1'"
+                            >
                         </div>
 
                         <div class="input-group">
-                            <label>Estado</label>
-                            <input v-model="personaSeleccionada.estado" type="text" required>
+                            <label for="modEstado">Estado</label>
+                            <input id="modEstado" v-model="personaSeleccionada.estado" type="text" required>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="modPassword">Nueva Contraseña (opcional)</label>
+                            <input id="modPassword" v-model="personaSeleccionada.contrasena" type="password" placeholder="Dejar vacía para mantener la actual">
                         </div>
 
                         <button type="submit" class="submit-btn">Guardar Cambios</button>
-                        <button type="button" class="submit-btn secondary-btn" @click="personaEncontrada = false">Cancelar / Buscar Otro</button>
+                        <button type="button" class="submit-btn secondary-btn" @click="cancelarModificacion">Cancelar / Buscar Otro</button>
                     </form>
                 </div>
 
                 <!-- Transferir Persona -->
                 <div v-if="seccionActual === 'transferir'" class="form-section">
                     <h2>Transferir Personal</h2>
-                    <form @submit.prevent="procesarFormulario('Transferir')">
+                    <form @submit.prevent="procesarTransferencia">
                         <div class="input-group">
-                            <label for="nombrePersona">Primer Nombre</label>
-                            <input id="nombrePersona" v-model="formTransferir.primerNombre" type="text" placeholder="Ej. Keybert" required>
+                            <label for="nombrePersona">Primer Nombre / ID Trabajador</label>
+                            <input id="nombrePersona" v-model="formTransferir.primerNombre" type="text" placeholder="Ej. Keybert o ID de usuario" required>
                         </div>
 
                         <div class="input-group">
                             <label for="segundoNombre">Segundo Nombre</label>
-                            <input id="segundoNombre" v-model="formTransferir.segundoNombre" type="text" placeholder="Ej. Miguel" required>
+                            <input id="segundoNombre" v-model="formTransferir.segundoNombre" type="text" placeholder="Ej. Miguel">
                         </div>
 
                         <div class="input-group">
                             <label for="primerApellido">Primer Apellido</label>
-                            <input id="primerApellido" v-model="formTransferir.primerApellido" type="text" placeholder="Ej. Lopez" required>
+                            <input id="primerApellido" v-model="formTransferir.primerApellido" type="text" placeholder="Ej. Lopez">
                         </div>
 
                         <div class="input-group">
                             <label for="segundoApellido">Segundo Apellido</label>
-                            <input id="segundoApellido" v-model="formTransferir.segundoApellido" type="text" placeholder="Ej. Heredia" required>
+                            <input id="segundoApellido" v-model="formTransferir.segundoApellido" type="text" placeholder="Ej. Heredia">
                         </div>
 
                         <div class="input-group">
                             <label for="origen">Área de Origen</label>
-                            <input id="origen" v-model="formTransferir.origen" type="text" placeholder="Ej. Departamento A" required>
+                            <input id="origen" v-model="formTransferir.origen" type="text" placeholder="Ej. HOSP-1 o REG-ARAGUA" required>
                         </div>
                         <div class="input-group">
-                            <label for="destino">Área de Destino</label>
-                            <input id="destino" v-model="formTransferir.destino" type="text" placeholder="Ej. Departamento B" required>
+                            <label for="destino">Rol de Destino</label>
+                            <select id="destino" v-model="formTransferir.destino" required>
+                                <option value="centro">centro</option>
+                                <option value="subregion">subregion</option>
+                            </select>
+                        </div>
+                        <div class="input-group">
+                            <label for="codigoDestino">
+                                {{ formTransferir.destino === 'subregion' ? 'Subregión / Código (REG-...)' : 'Centro Médico (HOSP-...)' }}
+                            </label>
+                            <input
+                                id="codigoDestino"
+                                v-model="formTransferir.codigoDestino"
+                                type="text"
+                                :placeholder="formTransferir.destino === 'subregion' ? 'Ej: REG-ARAGUA' : 'Ej: HOSP-1'"
+                            >
                         </div>
                         <button type="submit" class="submit-btn">Procesar Traslado</button>
                     </form>
@@ -184,25 +244,37 @@
                     </form>
                 </div>
 
-                <!-- Bitácora -->
+                <!-- Bitácora desde Base de Datos -->
                 <div v-if="seccionActual === 'bitacora'" class="form-section">
-                    <h2>Bitácora de Actividades</h2>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+                        <h2 style="margin-bottom: 0;">Bitácora de Actividades</h2>
+                        <button type="button" @click="actualizarBitacoraDesdeBD" style="padding: 5px 10px; border-radius: 12px; border: 1px solid rgba(144,224,239,0.4); background: rgba(0,180,216,0.2); color: #fff; font-size: 0.75rem; cursor: pointer;">
+                            ↻ Actualizar
+                        </button>
+                    </div>
                     <p style="color: rgba(224, 242, 254, 0.85); font-size: 0.82rem; margin-bottom: 8px;">
-                        Registro cronológico de acciones administrativas:
+                        Registro cronológico en base de datos:
                     </p>
 
                     <!-- Barra de búsqueda / Lupa -->
                     <div class="input-group" style="margin-bottom: 10px;">
-                        <input type="text" v-model="filtroBitacora" placeholder="🔍 Buscar por usuario, fecha o acción...">
+                        <input type="text" v-model="filtroBitacora" placeholder=" Buscar por usuario, fecha o acción...">
                     </div>
 
-                    <!-- Lista filtrada de la bitácora -->
+                    <p v-if="cargandoBitacora" style="font-size: 0.8rem; color: #90e0ef; margin-bottom: 8px;">
+                        Cargando registros desde la base de datos...
+                    </p>
+                    <p v-if="errorBitacora" style="font-size: 0.8rem; color: #ff758f; margin-bottom: 8px;">
+                        {{ errorBitacora }}
+                    </p>
+
+                    <!-- Lista desde la BD -->
                     <div style="background: rgba(255,255,255,0.03); border-radius: 10px; padding: 10px; max-height: 270px; overflow-y: auto; font-size: 0.82rem; display: flex; flex-direction: column; gap: 8px;">
-                        <div v-for="(item, index) in bitacoraFiltrada" :key="index" style="padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08);">
-                            <strong style="color: #90e0ef;">[{{ item.fecha }}]</strong> - <span style="color: #ffb703;">{{ item.usuario }}</span>: {{ item.accion }}
+                        <div v-for="(item, index) in bitacoraFiltrada" :key="item.id || index" style="padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08);">
+                            <strong style="color: #90e0ef;">[{{ item.fecha || item.created_at || item.fecha_hora }}]</strong> - <span style="color: #ffb703;">{{ item.usuario_nombre || item.usuario || item.actor }}</span>: {{ item.accion || item.descripcion }}
                         </div>
-                        <div v-if="bitacoraFiltrada.length === 0" style="padding: 15px; text-align: center; color: rgba(255,255,255,0.5);">
-                            No se encontraron registros coincidentes.
+                        <div v-if="!cargandoBitacora && bitacoraFiltrada.length === 0" style="padding: 15px; text-align: center; color: rgba(255,255,255,0.5);">
+                            No hay registros en la bitácora.
                         </div>
                     </div>
                 </div>
@@ -214,21 +286,53 @@
 
     <!-- Lógica Vue 3 -->
     <script>
-        const { createApp, ref, computed } = Vue;
+        const { createApp, ref, computed, watch } = Vue;
 
         createApp({
             setup() {
                 const seccionActual = ref('ingresar');
+                const enviandoTrabajador = ref(false);
+                const mensajeRegistro = ref({ ok: false, texto: '' });
 
-                const formIngresar = ref({
-                     primerNombre: '', 
-                     segundoNombre: '',
-                     primerApellido: '', 
-                     segundoApellido: '',
-                     region: '',
-                     centro: '',
-                    password: '' 
+                const rutasFondo = ['/fondo.gif', '/img/fondo.gif', '/images/fondo.gif', '/fondo.jpg', '/fondo.png'];
+                const indiceFondo = ref(0);
+                const fondoUrl = computed(() => rutasFondo[indiceFondo.value] || '');
+                const onErrorFondo = () => {
+                    if (indiceFondo.value < rutasFondo.length - 1) {
+                        indiceFondo.value += 1;
+                    }
+                };
+
+                watch(seccionActual, () => {
+                    const card = document.querySelector('.right-data-card');
+                    if (card) card.scrollTop = 0;
                 });
+
+                const formTrabajador = ref({
+                    usuario: '',
+                    primer_nombre: '',
+                    segundo_nombre: '',
+                    primer_apellido: '',
+                    segundo_apellido: '',
+                    cedula: '',
+                    rol: 'centro',
+                    centro: 'HOSP-1',
+                    contrasena: '111111',
+                    clave_master: ''
+                });
+
+                const sincronizarPrefijoIngreso = () => {
+                    const actual = (formTrabajador.value.centro || '').trim();
+                    if (formTrabajador.value.rol === 'subregion') {
+                        if (!actual || /^HOSP-/i.test(actual)) {
+                            formTrabajador.value.centro = 'REG-';
+                        }
+                    } else {
+                        if (!actual || /^REG-/i.test(actual)) {
+                            formTrabajador.value.centro = 'HOSP-1';
+                        }
+                    }
+                };
 
                 const formTransferir = ref({ 
                     primerNombre: '', 
@@ -236,57 +340,302 @@
                     primerApellido: '',
                     segundoApellido: '',
                     origen: '', 
-                    destino: '' });
+                    destino: 'centro',
+                    codigoDestino: 'HOSP-1'
+                });
                 const formCorreo = ref({ email: '', asunto: '' });
 
                 const busquedaInput = ref('');
                 const personaEncontrada = ref(false);
                 const personaSeleccionada = ref({
+                    id: '',
+                    usuario: '',
                     primerNombre: '',
                     segundoNombre: '',
                     primerApellido: '',
                     segundoApellido: '',
                     cedula: '',
-                    area: '',
-                    estado: ''
+                    rol: 'centro',
+                    centro: '',
+                    estado: 'Activo',
+                    contrasena: ''
                 });
 
-                // Datos y filtro de la Bitácora
+const sincronizarPrefijoModificacion = () => {
+    const actual = (personaSeleccionada.value.centro || '').trim();
+    if (personaSeleccionada.value.rol === 'subregion') {
+        if (!actual || /^HOSP-/i.test(actual)) {
+            personaSeleccionada.value.centro = 'REG-';
+        }
+    } else if (personaSeleccionada.value.rol === 'centro') {
+        if (!actual || /^REG-/i.test(actual)) {
+            personaSeleccionada.value.centro = 'HOSP-1';
+        }
+    } else {
+        personaSeleccionada.value.centro = '';
+    }
+};
+
+                const cancelarModificacion = () => {
+                    personaEncontrada.value = false;
+                    busquedaInput.value = '';
+                    personaSeleccionada.value.contrasena = '';
+                };
+
+                const extraerNumeros = (txt) => (txt || '').toString().replace(/[^0-9]/g, '');
+
+                const parsearRespuesta = (res, fallbackMsg) => {
+                    return res.text().then(texto => {
+                        const limpio = (texto || '').trim();
+                        const esHtml = limpio.startsWith('<!DOCTYPE') || limpio.startsWith('<html') || limpio.startsWith('<pre>');
+                        if (!res.ok) {
+                            throw new Error(esHtml ? fallbackMsg : (limpio || fallbackMsg));
+                        }
+                        if (!limpio) return null;
+                        if (esHtml) throw new Error(fallbackMsg);
+                        try {
+                            return JSON.parse(limpio);
+                        } catch (e) {
+                            return limpio;
+                        }
+                    });
+                };
+
+                // Bitácora conectada directo a la BD (/bitacora)
                 const filtroBitacora = ref('');
-                const bitacoraList = ref([
-                    { fecha: '26/10/2026 - 15:42', usuario: 'Master (REG-ARAGUA)', accion: 'Inicio de sesión Master en sistema' },
-                    { fecha: '26/10/2026 - 14:15', usuario: 'Keynner Miguel Lopez Heredia', accion: 'Modificación de datos de personal' },
-                    { fecha: '26/10/2026 - 12:30', usuario: 'Administrador', accion: 'Envío de notificación por correo institucional' },
-                    { fecha: '25/10/2026 - 09:10', usuario: 'Karlys Daniela Rada Heredia', accion: 'Actualización de esquema de vacunación' }
-                ]);
+                const bitacoraList = ref([]);
+                const cargandoBitacora = ref(false);
+                const errorBitacora = ref('');
 
                 const bitacoraFiltrada = computed(() => {
                     if (!filtroBitacora.value.trim()) return bitacoraList.value;
                     const query = filtroBitacora.value.toLowerCase();
                     return bitacoraList.value.filter(item => 
-                        item.usuario.toLowerCase().includes(query) || 
-                        item.fecha.toLowerCase().includes(query) || 
-                        item.accion.toLowerCase().includes(query)
+                        String(item.usuario_nombre || item.usuario || item.actor || '').toLowerCase().includes(query) || 
+                        String(item.fecha || item.created_at || item.fecha_hora || '').toLowerCase().includes(query) || 
+                        String(item.accion || item.descripcion || '').toLowerCase().includes(query)
                     );
                 });
 
+                const actualizarBitacoraDesdeBD = () => {
+                    cargandoBitacora.value = true;
+                    errorBitacora.value = '';
+                    return fetch('/bitacora', {
+                        cache: 'no-store',
+                        headers: { 'Accept': 'application/json' }
+                    })
+                        .then(res => parsearRespuesta(res, 'No se pudo consultar /bitacora en el servidor.'))
+                        .then(data => {
+                            const lista = Array.isArray(data)
+                                ? data
+                                : (data && (data.registros || data.bitacora || data.data)) || [];
+                            bitacoraList.value = Array.isArray(lista) ? lista : [];
+                        })
+                        .catch(err => {
+                            errorBitacora.value = err.message || 'Error al cargar la bitácora desde la base de datos.';
+                        })
+                        .finally(() => {
+                            cargandoBitacora.value = false;
+                        });
+                };
+
+                const cargarBitacora = () => {
+                    seccionActual.value = 'bitacora';
+                    actualizarBitacoraDesdeBD();
+                };
+
                 const buscarPersona = () => {
-                    personaSeleccionada.value = {
-                        primerNombre: 'Keynner',
-                        segundoNombre: 'Miguel',
-                        primerApellido: 'Lopez',
-                        segundoApellido: 'Heredia',
-                        cedula: busquedaInput.value,
-                        area: 'Emergencia - Central',
-                        estado: 'Activo'
-                    };
-                    personaEncontrada.value = true;
+                    const valorBuscado = busquedaInput.value.trim().toLowerCase();
+                    const numerosBuscados = extraerNumeros(valorBuscado);
+
+                    if (!valorBuscado) {
+                        alert('Escribe la cédula o el usuario del trabajador para buscar.');
+                        return;
+                    }
+
+                    fetch('/usuarios', {
+                        headers: { 'Accept': 'application/json' }
+                    })
+                        .then(res => parsearRespuesta(res, 'No se pudo consultar la lista de trabajadores. Verifica la ruta /usuarios en el servidor.'))
+                        .then(data => {
+                            const trabajadores = Array.isArray(data) ? data : (data && data.usuarios ? data.usuarios : []);
+                            const encontrado = trabajadores.find(u => {
+                                const userBD = String(u.usuario || '').trim().toLowerCase();
+                                const cedulaBD = String(u.cedula || '').trim().toLowerCase();
+                                const numBD = extraerNumeros(u.cedula);
+                                return (userBD && userBD === valorBuscado) ||
+                                       (numerosBuscados && numBD === numerosBuscados) ||
+                                       (cedulaBD && cedulaBD === valorBuscado);
+                            });
+
+                            if (!encontrado) {
+                                personaEncontrada.value = false;
+                                alert(`No se encontró ningún trabajador con "${busquedaInput.value.trim()}".`);
+                                return;
+                            }
+
+                            const rolEncontrado = (encontrado.rol || 'centro').toString().trim().toLowerCase();
+                            const centroInicial = rolEncontrado === 'subregion'
+                                ? (encontrado.codigo_region || encontrado.subregion_id || '')
+                                : (encontrado.id_centro || encontrado.centro_salud_id || '');
+
+                            personaSeleccionada.value = {
+                                id: encontrado.id,
+                                usuario: encontrado.usuario || '',
+                                primerNombre: encontrado.primer_nombre || encontrado.usuario || '',
+                                segundoNombre: encontrado.segundo_nombre || '',
+                                primerApellido: encontrado.primer_apellido || '',
+                                segundoApellido: encontrado.segundo_apellido || '',
+                                cedula: encontrado.cedula || '',
+                                rol: rolEncontrado,
+                                centro: String(centroInicial),
+                                estado: encontrado.estado || 'Activo',
+                                contrasena: ''
+                            };
+                            personaEncontrada.value = true;
+                        })
+                        .catch(err => {
+                            personaEncontrada.value = false;
+                            alert(err.message || 'No se pudo buscar el trabajador.');
+                        });
                 };
 
                 const guardarModificacion = () => {
-                    alert(`¡Datos de ${personaSeleccionada.value.primerNombre} ${personaSeleccionada.value.segundoNombre} ${personaSeleccionada.value.primerApellido} ${personaSeleccionada.value.segundoApellido} actualizados con éxito por el Master!`);
-                    personaEncontrada.value = false;
-                    busquedaInput.value = '';
+                    const rolLimpio = (personaSeleccionada.value.rol || 'centro').toString().trim().toLowerCase();
+                    const destinoLimpio = (personaSeleccionada.value.centro || '').toString().trim().toUpperCase();
+                    const esSubregion = rolLimpio === 'subregion';
+
+                    const payload = {
+                        id: personaSeleccionada.value.id,
+                        usuario: personaSeleccionada.value.usuario,
+                        primer_nombre: personaSeleccionada.value.primerNombre,
+                        segundo_nombre: personaSeleccionada.value.segundoNombre,
+                        primer_apellido: personaSeleccionada.value.primerApellido,
+                        segundo_apellido: personaSeleccionada.value.segundoApellido,
+                        cedula: personaSeleccionada.value.cedula,
+                        rol: rolLimpio,
+                        estado: personaSeleccionada.value.estado,
+                        centro: rolLimpio === 'centro' ? destinoLimpio : null,
+                        centro_salud_id: rolLimpio === 'centro' ? destinoLimpio : null,
+                        codigo_region: esSubregion ? destinoLimpio : null,
+                        subregion_id: esSubregion && /^\d+$/.test(destinoLimpio) ? Number(destinoLimpio) : null
+                    };
+
+                    if (personaSeleccionada.value.contrasena && personaSeleccionada.value.contrasena.trim() !== '') {
+                        payload.contrasena = personaSeleccionada.value.contrasena.trim();
+                    }
+
+                    fetch('/usuarios/actualizar', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify(payload)
+                    })
+                        .then(res => parsearRespuesta(res, 'No se pudieron guardar los datos del trabajador. Verifica /usuarios/actualizar.'))
+                        .then(() => {
+                            actualizarBitacoraDesdeBD();
+                            alert(`Datos del trabajador ${personaSeleccionada.value.primerNombre} ${personaSeleccionada.value.primerApellido} actualizados correctamente.`);
+                            cancelarModificacion();
+                        })
+                        .catch(err => {
+                            alert(err.message || 'Error al guardar los cambios.');
+                        });
+                };
+
+                const registrarTrabajador = () => {
+                    mensajeRegistro.value = { ok: false, texto: '' };
+                    enviandoTrabajador.value = true;
+
+                    const baseUser = `${formTrabajador.value.primer_nombre || ''}_${formTrabajador.value.primer_apellido || ''}`
+                        .trim()
+                        .toLowerCase()
+                        .replace(/[^a-z0-9_]/g, '_')
+                        .replace(/^_+|_+$/g, '');
+
+                    const usuarioGenerado = (formTrabajador.value.usuario || '').trim()
+                        || baseUser
+                        || (formTrabajador.value.cedula || '').trim();
+
+                    const destinoLimpio = (formTrabajador.value.centro || '').trim().toUpperCase();
+                    const esSubregion = formTrabajador.value.rol === 'subregion';
+
+                    const payload = {
+                        ...formTrabajador.value,
+                        usuario: usuarioGenerado,
+                        centro: esSubregion ? null : destinoLimpio,
+                        centro_salud_id: esSubregion ? null : destinoLimpio,
+                        codigo_region: esSubregion ? destinoLimpio : null,
+                        subregion_id: esSubregion && /^\d+$/.test(destinoLimpio) ? Number(destinoLimpio) : null,
+                        contrasena: (formTrabajador.value.contrasena || '').trim() || '111111',
+                        clave_master: (formTrabajador.value.clave_master || '').trim()
+                    };
+
+                    fetch('/usuarios/registrar-trabajador', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify(payload)
+                    })
+                        .then(res => parsearRespuesta(res, 'No se pudo registrar el trabajador.'))
+                        .then(data => {
+                            const msg = (data && data.message) || 'Trabajador registrado con éxito.';
+                            mensajeRegistro.value = { ok: true, texto: msg };
+                            actualizarBitacoraDesdeBD();
+                            alert(msg);
+                            formTrabajador.value = {
+                                usuario: '',
+                                primer_nombre: '',
+                                segundo_nombre: '',
+                                primer_apellido: '',
+                                segundo_apellido: '',
+                                cedula: '',
+                                rol: 'centro',
+                                centro: 'HOSP-1',
+                                contrasena: '111111',
+                                clave_master: ''
+                            };
+                        })
+                        .catch(err => {
+                            const msg = err.message || 'Error al registrar el trabajador.';
+                            mensajeRegistro.value = { ok: false, texto: msg };
+                            alert(msg);
+                        })
+                        .finally(() => {
+                            enviandoTrabajador.value = false;
+                        });
+                };
+
+                const procesarTransferencia = () => {
+                    const destinoLimpio = (formTransferir.value.codigoDestino || '').trim().toUpperCase();
+                    const esSubregion = formTransferir.value.destino === 'subregion';
+
+                    fetch('/usuarios/transferir', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            id: formTransferir.value.primerNombre,
+                            rol: formTransferir.value.destino,
+                            subregion_id: esSubregion && /^\d+$/.test(destinoLimpio) ? Number(destinoLimpio) : null,
+                            codigo_region: esSubregion ? destinoLimpio : null,
+                            centro_salud_id: esSubregion ? null : destinoLimpio,
+                            centro: esSubregion ? null : destinoLimpio
+                        })
+                    })
+                        .then(res => parsearRespuesta(res, 'No se pudo procesar el traslado del trabajador. Verifica /usuarios/transferir.'))
+                        .then(() => {
+                            actualizarBitacoraDesdeBD();
+                            alert('Traslado de trabajador procesado con éxito.');
+                        })
+                        .catch(err => {
+                            alert(err.message || 'Error al transferir.');
+                        });
                 };
 
                 const procesarFormulario = (tipo) => {
@@ -295,16 +644,30 @@
 
                 return {
                     seccionActual,
-                    formIngresar,
+                    enviandoTrabajador,
+                    mensajeRegistro,
+                    fondoUrl,
+                    onErrorFondo,
+                    formTrabajador,
+                    sincronizarPrefijoIngreso,
                     formTransferir,
                     formCorreo,
                     busquedaInput,
                     personaEncontrada,
                     personaSeleccionada,
+                    sincronizarPrefijoModificacion,
+                    cancelarModificacion,
                     filtroBitacora,
+                    bitacoraList,
                     bitacoraFiltrada,
+                    cargandoBitacora,
+                    errorBitacora,
+                    actualizarBitacoraDesdeBD,
+                    cargarBitacora,
                     buscarPersona,
                     guardarModificacion,
+                    registrarTrabajador,
+                    procesarTransferencia,
                     procesarFormulario
                 };
             }

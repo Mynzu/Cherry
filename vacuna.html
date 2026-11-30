@@ -7,7 +7,7 @@
     
     <!-- Vue.js 3 -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <link rel="stylesheet" href="../public/stylesheet/vacunastyle.css">
+    <link rel="stylesheet" href="/stylesheet/vacunastyle.css">
 </head>
 <body>
     <div id="app">
@@ -21,7 +21,7 @@
         <div class="sidebar">
             <h1>Centro de Vacunación</h1>
             <p>Registro oficial de Vacunacion Nacional</p>
-            <a href="index.html" class="btn-back">← Volver al Panel</a>
+            <a href="/" class="btn-back">← Volver al Panel</a>
         </div>
 
         <!-- PANEL DERECHO -->
@@ -29,10 +29,6 @@
 
             <!-- SECCIÓN 1: BUSCADOR DE PACIENTES -->
             <div class="section-card">
-                <h2>
-                    <span>Consultar</span>
-                    <span class="badge-count">{{ baseDeDatosPacientes.length }} Pacientes Registrados</span>
-                </h2>
                 
                 <div class="search-box">
                     <input 
@@ -89,8 +85,6 @@
                 <form @submit.prevent="guardarRegistroMultiple">
                     <div class="form-grid">
                         
-                        <!-- Datos Personales (Solo editables si es nuevo, o bloqueados/referenciados si se agregan vacunas a alguien existente) -->
-
                         <div class="form-group" v-if="!modoEdicion">
                             <label>Primer Nombre</label>
                             <input type="text" v-model="formPaciente.primerNombre" required placeholder="Ej: María">
@@ -116,7 +110,6 @@
                             <input type="text" v-model="formPaciente.dni" :disabled="modoEdicion" required placeholder="Ej: V-26543210">
                         </div>
 
-
                         <div class="form-group" v-if="!modoEdicion">
                             <label>Fecha de Nacimiento</label>
                             <input type="date" v-model="formPaciente.fechaNacimiento" required>
@@ -138,7 +131,6 @@
                                  Vacunas a Aplicar en esta Sesión ({{ formVacunas.length }})
                             </label>
 
-                            <!-- Tarjeta por cada vacuna añadida -->
                             <div v-for="(vac, index) in formVacunas" :key="index" class="vaccine-session-card">
                                 <button type="button" class="btn-remove-vaccine" @click="removerVacunaForm(index)" v-if="formVacunas.length > 1">
                                      Quitar
@@ -197,8 +189,8 @@
                                     </div>
 
                                     <div class="form-group full-width">
-                                        <label>Centro de Vacunación</label>
-                                        <input type="text" v-model="vac.centro" required placeholder="Ej: Hospital Central de Maracay">
+                                        <label>Centro de Vacunación (ID o Nombre)</label>
+                                        <input type="text" v-model="vac.centro" required placeholder="Ej: HOSP-1 o Hospital Central de Maracay">
                                     </div>
 
                                     <div class="form-group full-width">
@@ -208,7 +200,6 @@
                                 </div>
                             </div>
 
-                            <!-- Botón para añadir otra vacuna al formulario -->
                             <button type="button" class="btn-add-more" @click="agregarFilaVacuna">
                                  Añadir otra vacuna
                             </button>
@@ -228,7 +219,6 @@
         </div>
     </div>
 
-    <!-- LOGICA CON VUE 3 -->
     <script>
         const { createApp, ref, onMounted } = Vue;
 
@@ -238,7 +228,7 @@
                 const resultadoBusqueda = ref(null);
                 const busquedaFallida = ref(false);
                 const mensajeNotificacion = ref('');
-                const modoEdicion = ref(false); // true si se le agregan vacunas a alguien existente
+                const modoEdicion = ref(false);
 
                 const formPaciente = ref({
                     dni: '',
@@ -250,40 +240,44 @@
                     genero: ''
                 });
 
-                // Lista de vacunas que se agregarán en la sesión actual
                 const formVacunas = ref([
-                    { vacuna: '', dosis: '', fecha: '', lote: '', centro: '', observaciones: '' }
+                    { vacuna: '', dosis: '', fecha: '', lote: '', centro: 'HOSP-1', observaciones: '' }
                 ]);
-
-                const datosPorDefecto = [
-                    {
-                        dni: "V-26543210",
-                        primerNombre: "María",
-                        segundoNombre: "Alejandra",
-                        primerApellido: "Rodríguez",
-                        segundoApellido: "Gómez",
-                        fechaNacimiento: "1995-06-15",
-                        genero: "F",
-                        vacunas: [
-                            { vacuna: "Toxoide Tetánico-Diftérico (Td)", dosis: "Primer Refuerzo", fecha: "2026-01-10", lote: "TX-9921", centro: "Hospital Central de Maracay", observaciones: "Sin reacciones adversas inmediatas." }
-                        ]
-                    }
-                ];
 
                 const baseDeDatosPacientes = ref([]);
 
-                onMounted(() => {
+                const normalizarCedula = (c) =>
+                    String(c || '').trim().toUpperCase().replace(/^[VE]-\s*/i, '').replace(/[^0-9A-Z]/g, '');
+
+                const cargarPacientesBD = async () => {
+                    try {
+                        const res = await fetch('/personas', { headers: { 'Accept': 'application/json' } });
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (Array.isArray(data)) {
+                                baseDeDatosPacientes.value = data.map(p => ({
+                                    dni: p.cedula,
+                                    primerNombre: p.primer_nombre,
+                                    segundoNombre: p.segundo_nombre || '',
+                                    primerApellido: p.primer_apellido,
+                                    segundoApellido: p.segundo_apellido || '',
+                                    fechaNacimiento: p.fecha_nacimiento ? String(p.fecha_nacimiento).slice(0, 10) : '',
+                                    genero: p.genero || '',
+                                    vacunas: p.vacunas || []
+                                }));
+                                return;
+                            }
+                        }
+                    } catch (_) {}
+
                     const guardados = localStorage.getItem('registros_vacunacion_multiples');
                     if (guardados) {
-                        try {
-                            baseDeDatosPacientes.value = JSON.parse(guardados);
-                        } catch (e) {
-                            baseDeDatosPacientes.value = datosPorDefecto;
-                        }
-                    } else {
-                        baseDeDatosPacientes.value = datosPorDefecto;
-                        guardarEnStorage();
+                        try { baseDeDatosPacientes.value = JSON.parse(guardados); } catch (_) {}
                     }
+                };
+
+                onMounted(() => {
+                    cargarPacientesBD();
                 });
 
                 const guardarEnStorage = () => {
@@ -296,7 +290,7 @@
                 };
 
                 const agregarFilaVacuna = () => {
-                    formVacunas.value.push({ vacuna: '', dosis: '', fecha: '', lote: '', centro: '', observaciones: '' });
+                    formVacunas.value.push({ vacuna: '', dosis: '', fecha: '', lote: '', centro: 'HOSP-1', observaciones: '' });
                 };
 
                 const removerVacunaForm = (index) => {
@@ -317,15 +311,51 @@
                     }
                 };
 
-                const buscarPaciente = () => {
-                    const query = searchQuery.value.trim().toLowerCase();
+                const buscarPaciente = async () => {
+                    const query = searchQuery.value.trim();
                     if (!query) {
                         mostrarNotificacion("Por favor, ingresa un número de cédula.");
                         return;
                     }
 
-                    const encontrado = baseDeDatosPacientes.value.find(p => p.dni.toString().trim().toLowerCase() === query);
-                    
+                    try {
+                        const res = await fetch('/personas/consultar-expediente', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                            body: JSON.stringify({ cedula: query })
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (data && data.ok && data.expediente) {
+                                const exp = data.expediente;
+                                resultadoBusqueda.value = {
+                                    dni: exp.cedula,
+                                    primerNombre: exp.primer_nombre,
+                                    segundoNombre: exp.segundo_nombre || '',
+                                    primerApellido: exp.primer_apellido,
+                                    segundoApellido: exp.segundo_apellido || '',
+                                    fechaNacimiento: exp.fecha_nacimiento ? String(exp.fecha_nacimiento).slice(0, 10) : '',
+                                    genero: exp.genero || '',
+                                    vacunas: (exp.vacunas || []).map(v => ({
+                                        vacuna: v.vacuna,
+                                        dosis: v.dosis,
+                                        fecha: v.fecha ? String(v.fecha).slice(0, 10) : '',
+                                        lote: v.lote,
+                                        centro: v.centro_salud,
+                                        observaciones: v.observaciones
+                                    }))
+                                };
+                                busquedaFallida.value = false;
+                                return;
+                            }
+                        }
+                    } catch (_) {}
+
+                    const qNorm = normalizarCedula(query);
+                    const encontrado = baseDeDatosPacientes.value.find(
+                        p => normalizarCedula(p.dni) === qNorm || p.dni.toString().trim().toLowerCase() === query.toLowerCase()
+                    );
+
                     if (encontrado) {
                         resultadoBusqueda.value = encontrado;
                         busquedaFallida.value = false;
@@ -353,7 +383,7 @@
                         fechaNacimiento: paciente.fechaNacimiento,
                         genero: paciente.genero
                     };
-                    formVacunas.value = [{ vacuna: '', dosis: '', fecha: '', lote: '', centro: '', observaciones: '' }];
+                    formVacunas.value = [{ vacuna: '', dosis: '', fecha: '', lote: '', centro: 'HOSP-1', observaciones: '' }];
                     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
                     mostrarNotificacion(`Agregando vacunas al expediente de ${paciente.primerNombre} ${paciente.primerApellido}`);
                 };
@@ -361,17 +391,16 @@
                 const cancelarEdicion = () => {
                     modoEdicion.value = false;
                     formPaciente.value = { dni: '', primerNombre: '', segundoNombre: '', primerApellido: '', segundoApellido: '', fechaNacimiento: '', genero: '' };
-                    formVacunas.value = [{ vacuna: '', dosis: '', fecha: '', lote: '', centro: '', observaciones: '' }];
+                    formVacunas.value = [{ vacuna: '', dosis: '', fecha: '', lote: '', centro: 'HOSP-1', observaciones: '' }];
                 };
 
-                const guardarRegistroMultiple = () => {
-                    // Validar fechas
+                const guardarRegistroMultiple = async () => {
                     for (let vac of formVacunas.value) {
                         const fechaNac = new Date(formPaciente.value.fechaNacimiento);
                         const fechaApp = new Date(vac.fecha);
                         const hoy = new Date();
 
-                        if (fechaApp < fechaNac) {
+                        if (formPaciente.value.fechaNacimiento && fechaApp < fechaNac) {
                             alert("Error: La fecha de aplicación no puede ser anterior a la fecha de nacimiento.");
                             return;
                         }
@@ -381,29 +410,41 @@
                         }
                     }
 
-                    if (modoEdicion.value) {
-                        // Agregar vacunas al paciente existente
-                        const index = baseDeDatosPacientes.value.findIndex(p => p.dni === formPaciente.value.dni);
-                        if (index !== -1) {
-                            baseDeDatosPacientes.value[index].vacunas.push(...formVacunas.value);
-                            guardarEnStorage();
-                            resultadoBusqueda.value = baseDeDatosPacientes.value[index];
-                            mostrarNotificacion(`¡${formVacunas.value.length} nueva(s) vacuna(s) añadida(s) al expediente!`);
+                    try {
+                        const res = await fetch('/vacunas/registrar-multiple', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                            body: JSON.stringify({
+                                paciente: { ...formPaciente.value },
+                                vacunas: [...formVacunas.value]
+                            })
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data.ok) {
+                            throw new Error(data.error || 'No se pudo guardar en la base de datos.');
                         }
-                    } else {
-                        // Crear nuevo paciente con su lista de vacunas múltiples
-                        const nuevoReg = {
-                            ...formPaciente.value,
-                            vacunas: [...formVacunas.value]
-                        };
-                        baseDeDatosPacientes.value.unshift(nuevoReg);
-                        guardarEnStorage();
-                        mostrarNotificacion(`¡Paciente registrado con éxito y ${formVacunas.value.length} vacuna(s) guardada(s)!`);
-                        searchQuery.value = nuevoReg.dni;
-                        buscarPaciente();
-                    }
 
-                    cancelarEdicion();
+                        await cargarPacientesBD();
+                        searchQuery.value = formPaciente.value.dni;
+                        await buscarPaciente();
+                        mostrarNotificacion(data.message || '¡Guardado en la base de datos con éxito!');
+                        cancelarEdicion();
+                    } catch (err) {
+                        const index = baseDeDatosPacientes.value.findIndex(
+                            p => normalizarCedula(p.dni) === normalizarCedula(formPaciente.value.dni)
+                        );
+                        if (modoEdicion.value && index !== -1) {
+                            baseDeDatosPacientes.value[index].vacunas.push(...formVacunas.value);
+                        } else {
+                            baseDeDatosPacientes.value.unshift({
+                                ...formPaciente.value,
+                                vacunas: [...formVacunas.value]
+                            });
+                        }
+                        guardarEnStorage();
+                        mostrarNotificacion('Guardado localmente (verifica la ruta /vacunas/registrar-multiple).');
+                        cancelarEdicion();
+                    }
                 };
 
                 return {
